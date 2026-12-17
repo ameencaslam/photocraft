@@ -97,8 +97,9 @@ fn remembered(app: &PhotocraftApp) -> Value {
     if e.guides != def.guides {
         m.insert("guides".into(), Value::Bool(e.guides));
     }
-    if e.snap != def.snap {
-        m.insert("snap".into(), Value::Bool(e.snap));
+    let last_snap = app.ui.document_snap.last_toggle;
+    if last_snap != def.snap {
+        m.insert("snap".into(), Value::Bool(last_snap));
     }
     if let Some(show) = changed_flags(v.show, Show::default(), &SHOW_KEYS, show_slot) {
         m.insert("show".into(), show);
@@ -139,6 +140,7 @@ pub fn restore(app: &mut PhotocraftApp) {
     }
     if let Some(on) = flag("snap") {
         app.ui.extras.snap = on;
+        app.ui.document_snap.last_toggle = on;
     }
     let show = &mut app.ui.view.show;
     for (k, v) in saved.get("show").and_then(Value::as_object).into_iter().flatten() {
@@ -146,8 +148,10 @@ pub fn restore(app: &mut PhotocraftApp) {
             *slot = on;
         }
     }
-    // Older preferences kept the two Show flags even when the separate master hid both kinds.
-    if flag("guides") == Some(false) {
+    // Older preferences kept the two Show flags even when the separate master hid both kinds. Guides is now off only
+    // with Canvas Guides off, so a saved Canvas Guides that is off keeps Artboard Guides as saved: Guides turned off
+    // in a canvas-only document leaves Artboard Guides on (#18903).
+    if flag("guides") == Some(false) && show.canvas_guides {
         show.canvas_guides = false;
         show.artboard_guides = false;
     }
