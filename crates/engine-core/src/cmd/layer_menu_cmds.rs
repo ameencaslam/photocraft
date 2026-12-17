@@ -92,7 +92,12 @@ fn scale_effects_enabled(s: &Session) -> Enabled {
 fn has_content_options(s: &Session) -> Enabled {
     let l = active_layer(s)?;
     match l.content {
-        LayerContent::Adjustment(_) | LayerContent::Fill(_) | LayerContent::Text(_) | LayerContent::Smart(_) | LayerContent::Shape(_) => Ok(()),
+        LayerContent::Adjustment(_)
+        | LayerContent::Fill(_)
+        | LayerContent::Text(_)
+        | LayerContent::Smart(_)
+        | LayerContent::Shape(_)
+        | LayerContent::Filter(_) => Ok(()),
         _ => Err(format!("{} layers have no content options", l.content.kind_name())),
     }
 }
@@ -441,6 +446,7 @@ fn stack_mode(s: &mut Session, p: &Value, cmd: &str, mode: Option<StackMode>) ->
 
 /// The Stack Mode entries need the smart object to be the only selected layer (#18294).
 fn stack_mode_enabled(s: &Session) -> Enabled {
+    crate::smart_cmds::unmixed(s)?;
     has_smart(s)?;
     if s.active().is_some_and(|d| d.selected_layers().len() > 1) { Err("more than one layer is selected".into()) } else { Ok(()) }
 }
@@ -1014,6 +1020,8 @@ fn content_options(s: &mut Session, _: &Value) -> Result<Value> {
         LayerContent::Text(_) => "text".into(),
         LayerContent::Smart(_) => "smartObject".into(),
         LayerContent::Shape(_) => "shape".into(),
+        // The filter's dialog on the layer's parameters (`layer.setFilterLayer`).
+        LayerContent::Filter(f) => format!("filter:{}", f.command),
         other => {
             return Err(EngineError::Other(format!("{} layers have no content options", other.kind_name())));
         }
@@ -1361,7 +1369,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reveal in Finder",
             ["Layer", "Smart Objects"],
             r##"{"dryRun":bool=false}"##,
-            |s| native(s).and_then(|_| has_linked_smart(s)),
+            |s| crate::smart_cmds::unmixed(s).and_then(|_| native(s)).and_then(|_| has_linked_smart(s)),
             reveal_in_finder
         ),
         spec!(
@@ -1398,6 +1406,16 @@ pub fn specs() -> Vec<CommandSpec> {
             transfer_effects
         ),
         CommandSpec {
+            id: blend_into_scene::ID,
+            label: "AI Blend into Scene",
+            menu: &["Layer"],
+            shortcut: None,
+            params: "{} (blends the active layer into the layers below it through the shared AI layer's image.harmonize capability; fails, leaving the document unchanged, while no AI service is set up for it)",
+            enabled: blend_into_scene::enabled,
+            run: blend_into_scene::run,
+            journal: true,
+        },
+        CommandSpec {
             id: "layer.layerContentOptions",
             label: "Layer Content Options…",
             menu: &["Layer"],
@@ -1425,6 +1443,8 @@ pub fn specs() -> Vec<CommandSpec> {
         },
     ]
 }
+
+pub mod blend_into_scene;
 
 #[cfg(test)]
 #[path = "layer_menu_cmds/export_clipping_tests.rs"]
